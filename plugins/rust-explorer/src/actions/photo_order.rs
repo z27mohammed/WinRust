@@ -3,6 +3,23 @@ use super::*;
 use std::{io::Write, process::{Command, Stdio}};
 use winrust_common::photo_order::{FLAG, encode};
 
+/// What Windows answers about the default program of a file's type, None when the type has none.
+fn assoc(p: &Path, what: ASSOCSTR) -> Option<String> {
+    let ext = w(&format!(".{}", p.extension()?.to_string_lossy()));
+    let (mut buf, mut len) = ([0u16; 1024], 1024u32);
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, what, ext.as_ptr(), ptr::null(), buf.as_mut_ptr(), &mut len) };
+    let text = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0)?]);
+    (hr == 0 && !text.is_empty()).then_some(text)
+}
+
+/// Another program the user has for this type of picture opens it (#5516). PhotoView keeps a type Windows has no
+/// program for. The ProgID tells the two apart: a Store app such as Photos has one, but no exe to ask for.
+pub(super) fn is_default(p: &Path) -> bool { ours(assoc(p, ASSOCSTR_EXECUTABLE).as_deref(), assoc(p, ASSOCSTR_PROGID).as_deref()) }
+
+fn ours(exe: Option<&str>, prog_id: Option<&str>) -> bool {
+    prog_id.is_none() || exe.and_then(|e| Path::new(e).file_name()).is_some_and(|n| n.eq_ignore_ascii_case("photoview.exe"))
+}
+
 fn names<'a>(rows: &'a [Row], hidden: &'a [Vec<Row>]) -> impl Iterator<Item = &'a str> {
     rows.iter().flat_map(move |r| {
         // Folded detail groups retain their rows separately. Put them back at their heading.
@@ -42,6 +59,23 @@ pub(super) fn launch(exe: &Path, p: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_goes_to_photoview_only_while_windows_has_no_other_program_for_it() {
+        let pv = Some(r"C:\Program Files\photoview\PhotoView.exe");
+        assert!(ours(pv, Some("WinRustPhoto")));
+        assert!(ours(pv, Some(r"Applications\photoview.exe"))); // picked with "Choose another app"
+        assert!(!ours(Some(r"C:\Program Files\qimgv\qimgv.exe"), Some("qimgv.png")));
+        assert!(!ours(None, Some("AppX43hnxtbyyps62jhe9sqpdzxn1790zetc"))); // Photos: a Store app
+        assert!(ours(None, None)); // no program at all: not Windows' "How do you want to open this file?"
+    }
+
+    #[test]
+    fn windows_tells_a_type_with_a_program_from_one_without() {
+        assert!(assoc(Path::new("a.txt"), ASSOCSTR_PROGID).is_some());
+        assert!(!is_default(Path::new("a.txt")));
+        assert!(is_default(Path::new("a.winrust-no-such-type")));
+    }
 
     #[test]
     fn current_order_includes_folded_groups_skips_headers_folders_and_non_pictures() {
