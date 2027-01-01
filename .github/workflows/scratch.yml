@@ -9,10 +9,11 @@ jobs:
     env: { CARGO_PROFILE_DEV_DEBUG: '0' }
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 3 }
-      - run: python -X utf8 scripts/check-adr-lines.py --base HEAD~2
+        with: { fetch-depth: 5 }
+      - run: python -X utf8 scripts/check-adr-lines.py --base HEAD~3
       - run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p rust-explorer
       - name: live default programs
+        if: always()
         shell: pwsh
         run: |
           function T($want) { $env:WANT = $want; cargo test --locked -p rust-explorer live_registered_type -- --ignored --nocapture; if ($LASTEXITCODE) { throw "want $want" } }

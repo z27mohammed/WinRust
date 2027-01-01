@@ -3,11 +3,12 @@ use super::*;
 use std::{io::Write, process::{Command, Stdio}};
 use winrust_common::photo_order::{FLAG, encode};
 
-/// What Windows answers about the default program of a file's type, None when the type has none.
+/// What Windows answers about the default program of a file's type, None when the type has none (without the flag
+/// that is the class "Unknown", with its "How do you want to open this file?").
 fn assoc(p: &Path, what: ASSOCSTR) -> Option<String> {
     let ext = w(&format!(".{}", p.extension()?.to_string_lossy()));
     let (mut buf, mut len) = ([0u16; 1024], 1024u32);
-    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, what, ext.as_ptr(), ptr::null(), buf.as_mut_ptr(), &mut len) };
+    let hr = unsafe { AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, what, ext.as_ptr(), ptr::null(), buf.as_mut_ptr(), &mut len) };
     let text = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0)?]);
     (hr == 0 && !text.is_empty()).then_some(text)
 }
@@ -80,10 +81,8 @@ mod tests {
     #[test]
     #[ignore]
     fn live_registered_type() {
-        let p = Path::new("x.wrpic");
-        println!("exe={:?} progid={:?}", assoc(p, ASSOCSTR_EXECUTABLE), assoc(p, ASSOCSTR_PROGID));
-        for e in ["png", "jpg", "webp", "heic", "avif", "bmp"] { let q = format!("x.{e}"); let q = Path::new(&q); println!("{e}: exe={:?} progid={:?} -> photoview {}", assoc(q, ASSOCSTR_EXECUTABLE), assoc(q, ASSOCSTR_PROGID), is_default(q)); }
-        assert_eq!(is_default(p).to_string(), std::env::var("WANT").unwrap());
+        for e in ["wrpic", "winrust-no-such-type", "txt", "png", "jpg", "webp", "heic", "avif", "bmp"] { let q = format!("x.{e}"); let q = Path::new(&q); println!("{e}: exe={:?} progid={:?} -> photoview {}", assoc(q, ASSOCSTR_EXECUTABLE), assoc(q, ASSOCSTR_PROGID), is_default(q)); }
+        assert_eq!(is_default(Path::new("x.wrpic")).to_string(), std::env::var("WANT").unwrap());
     }
 
     #[test]
