@@ -78,6 +78,15 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn live_registered_type() {
+        let p = Path::new("x.wrpic");
+        println!("exe={:?} progid={:?}", assoc(p, ASSOCSTR_EXECUTABLE), assoc(p, ASSOCSTR_PROGID));
+        for e in ["png", "jpg", "webp", "heic", "avif", "bmp"] { let q = format!("x.{e}"); let q = Path::new(&q); println!("{e}: exe={:?} progid={:?} -> photoview {}", assoc(q, ASSOCSTR_EXECUTABLE), assoc(q, ASSOCSTR_PROGID), is_default(q)); }
+        assert_eq!(is_default(p).to_string(), std::env::var("WANT").unwrap());
+    }
+
+    #[test]
     fn current_order_includes_folded_groups_skips_headers_folders_and_non_pictures() {
         let row = |name: &str, dir, hdr, grp| Row { name: name.into(), dir, hdr, grp, size: 0, time: 0, display_date: None, avail: 0, created: 0, duration: None, icon: -1, thumb: -2 };
         let rows = [row("Later", false, true, 0), row("10.jpg", false, false, 0),
