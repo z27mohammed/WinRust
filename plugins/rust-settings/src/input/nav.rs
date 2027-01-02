@@ -123,7 +123,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 if !mini::active() { open_app_search(hwnd); }
                 ext::read_programs(ping);
             }
-            0 => bright::refresh(ping),
+            0 => bright::ask(ping),
             NET_PAGE => {
                 wifi::scan();
                 hotspot::refresh(ping);

@@ -93,7 +93,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         // not during the countdown: keep / revert act on the selected display
         (Op::Monitor, _) => if APP.with_borrow(|a| a.pending == 0) {
             display::select_monitor(i);
-            bright::refresh(ping);
+            bright::ask(ping);
         },
         (Op::Look(id), _) => look::choose(id, i),
         (Op::CaelestiaMode, _) => look::caelestia::choose(i),

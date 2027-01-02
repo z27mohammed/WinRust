@@ -165,7 +165,7 @@ pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
                     APP.with_borrow_mut(|a| a.msg = Some(tr!("rust_settings.windows_did_not_accept_that_arrangement").into()));
                 }
             } else {
-                if APP.with_borrow(|a| a.pending == 0) { display::select_monitor(d.idx); bright::refresh(ping); } // a click picks the display the rows below act on
+                if APP.with_borrow(|a| a.pending == 0) { display::select_monitor(d.idx); bright::ask(ping); } // a click picks the display the rows below act on
             }
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);

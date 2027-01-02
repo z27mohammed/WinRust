@@ -127,6 +127,11 @@ pub fn selected_index() -> usize {
     SEL.get() % attached().len().max(1)
 }
 
+/// The device path of the selected display's monitor, the same each time Windows starts.
+pub fn device_path() -> Option<String> {
+    selected().and_then(|s| winrust_common::bar_displays::monitor_key(&s.0))
+}
+
 pub fn select_monitor(i: usize) {
     SEL.set(i);
 }

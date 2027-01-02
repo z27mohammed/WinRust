@@ -1,6 +1,7 @@
 //! rust-settings: the brightness of the display the rows act on. A laptop's own panel answers through its driver
 //! (`winrust_common::brightness`), a monitor on a cable through DDC/CI (dxva2). DDC/CI takes tens of milliseconds a call,
-//! so reads and writes run in a thread and a drag only sends the newest level.
+//! so reads and writes run in a thread and a drag only sends the newest level. With some graphics cards the question alone
+//! turns the screen black for a moment (#5716), so a monitor that did not answer is asked again only on the Display page.
 
 use super::display;
 use std::sync::{
@@ -8,7 +9,7 @@ use std::sync::{
     atomic::{AtomicI32, AtomicU8, Ordering, Ordering::Relaxed},
 };
 use windows_sys::Win32::{Devices::Display::*, Graphics::Gdi::HMONITOR};
-use winrust_common::brightness;
+use winrust_common::{brightness, reg};
 
 static LEVEL: AtomicI32 = AtomicI32::new(-1); // percent; -1: this display has no brightness to set
 static SENSOR: AtomicU8 = AtomicU8::new(0); // 0: unknown, 1: absent, 2: present, 3: probing
@@ -100,11 +101,44 @@ pub fn level() -> Option<f32> {
     u8::try_from(LEVEL.load(Relaxed)).ok().map(|v| f32::from(v) / 100.0)
 }
 
-/// Reads the level again in a thread; `done` runs only when it changed.
+/// A value for each monitor that did not answer, named after its device path.
+const SILENT: &str = r"HKCU\Software\WinRust\NoBrightness";
+
+fn silent(path: &str, monitor: &str) -> bool {
+    reg::get_dword(path, monitor).is_some()
+}
+
+fn remember(path: &str, monitor: &str, answered: bool) {
+    if answered == silent(path, monitor) {
+        _ = if answered { reg::delete_value(path, monitor) } else { reg::set_dword(path, monitor, 1) };
+    }
+}
+
+/// Reads the level again in a thread; `done` runs only when it changed. Leaves a monitor alone that did not answer before.
 pub fn refresh(done: impl FnOnce() + Send + 'static) {
+    start(false, done);
+}
+
+/// Like `refresh`, for the Display page: asks every monitor, as it may answer by now (DDC/CI turned on in its menu).
+pub fn ask(done: impl FnOnce() + Send + 'static) {
+    start(true, done);
+}
+
+fn start(always: bool, done: impl FnOnce() + Send + 'static) {
     let s = screen();
+    let monitor = if matches!(s, Screen::Monitor(_)) { display::device_path() } else { None };
     std::thread::spawn(move || {
-        let v = read(s).map_or(-1, i32::from);
+        let v = match &monitor {
+            Some(m) if !always && silent(SILENT, m) => None,
+            _ => {
+                let v = read(s);
+                if let Some(m) = &monitor {
+                    remember(SILENT, m, v.is_some());
+                }
+                v
+            }
+        };
+        let v = v.map_or(-1, i32::from);
         // a level being written right now is newer than the one read
         if !NEXT.lock().is_ok_and(|n| n.0) && LEVEL.swap(v, Relaxed) != v {
             done();
@@ -135,7 +169,21 @@ pub fn set(v: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::percent;
+    use super::*;
+
+    #[test]
+    fn a_monitor_is_silent_until_it_answers() {
+        let path = format!(r"HKCU\Software\WinRust\test-no-brightness-{}", std::process::id());
+        let monitor = r"\\?\DISPLAY#GWD2420#5&1a2b&0&UID4353#{e6f07b5f}";
+        let seen = [None, Some(false), Some(false), Some(true), Some(true)].map(|answered| {
+            if let Some(a) = answered {
+                remember(&path, monitor, a);
+            }
+            silent(&path, monitor)
+        });
+        _ = reg::delete_tree(&path);
+        assert_eq!(seen, [false, true, true, false, false]);
+    }
 
     #[test]
     fn a_monitors_own_range_reads_in_percent() {
